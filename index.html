@@ -20,7 +20,7 @@ body::after{z-index:-2;opacity:.35;background-image:linear-gradient(var(--line) 
 @keyframes glow{from{box-shadow:0 2px 0 var(--cyan)}to{box-shadow:0 2px 0 var(--cyan),0 0 16px var(--cyan)}}
 #dots,#confetti{position:fixed;inset:0;pointer-events:none}#dots{z-index:-1}#confetti{z-index:60}
 #light{position:fixed;width:420px;height:420px;left:-210px;top:-210px;border-radius:50%;background:radial-gradient(circle,#3d7bff22,transparent 65%);pointer-events:none;z-index:-1;transform:translate(-999px,0)}
-#loader{position:fixed;inset:0;z-index:90;background:var(--bg);display:grid;place-items:center;transition:opacity .5s,visibility .5s}
+#loader{position:fixed;inset:0;z-index:90;background:var(--bg);display:grid;place-items:center;pointer-events:none;transition:opacity .5s,visibility .5s}
 #loader.off{opacity:0;visibility:hidden}
 #loader i{width:54px;height:54px;border-radius:50%;border:4px solid var(--line);border-top-color:var(--cyan);animation:spin .7s linear infinite}
 nav{position:fixed;left:0;top:0;bottom:0;width:180px;padding:18px 12px;background:var(--panel);border-right:1px solid var(--line);display:flex;flex-direction:column;gap:8px;z-index:30}
@@ -44,11 +44,12 @@ details{margin-top:10px}summary{cursor:pointer;font-weight:600}
 .bar{height:8px;border-radius:9px;background:var(--line);overflow:hidden}
 .bar i{display:block;height:100%;transform:scaleX(0);transform-origin:left;background:linear-gradient(90deg,var(--blue),var(--pur),var(--cyan));transition:transform .2s linear}
 #stage{position:relative;margin:12px 0}
+#stage:focus-within .card{border-color:var(--cyan);box-shadow:0 0 24px #22e5ff55}
 #box{position:relative;height:7.2em;overflow:hidden;scroll-behavior:smooth;font-size:clamp(20px,2.6vw,28px);line-height:2.4em;cursor:text;color:var(--mut)}
 #box .w{display:inline-block}#box .sp{white-space:pre-wrap}
 #box .ok{color:var(--ok)}#box .bad{color:var(--bad);background:#ff4d6d2b}
 #box .cur{background:#3d7bff55;border-radius:3px;animation:glow .8s infinite alternate}
-#input{position:absolute;left:0;top:0;width:1px;height:1px;opacity:0;font-size:16px}
+#input{position:absolute;left:0;top:0;width:1px;height:1px;opacity:0;font-size:16px;pointer-events:none}
 #over{position:absolute;inset:0;background:var(--bg);display:grid;place-content:center;justify-items:center;text-align:center;gap:6px;animation:in .3s}
 #over strong{font-size:28px}
 .grid{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(min(260px,100%),1fr));margin-top:12px}
@@ -108,8 +109,10 @@ canvas.chart{width:100%;height:170px;display:block}
   <select id="dur" aria-label="Duration"><option value="15">15 sec</option><option value="30">30 sec</option><option value="60">60 sec</option><option value="120">2 min</option></select>
   <select id="lang" aria-label="Language"><option value="en">English</option><option value="hi">हिन्दी</option></select>
   <select id="diff" aria-label="Difficulty"><option value="easy">Easy</option><option value="medium">Medium</option><option value="hard">Hard</option></select>
+  <button id="start" class="on">▶ Start Test</button>
   <button id="restart">↻ Restart <small>Alt+R</small></button>
   <button id="pause">⏸ Pause <small>Esc</small></button>
+  <span id="kbState" class="label" role="status">Click Start Test</span>
   <span id="profile" class="label"></span>
  </div>
 
@@ -143,7 +146,7 @@ canvas.chart{width:100%;height:170px;display:block}
   <textarea id="input" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" aria-label="Type the passage"></textarea>
   <div id="over" class="card" hidden></div>
  </div>
- <p class="label">Tap or click the passage, then type. The timer starts on your first key.</p>
+ <p class="label">The timer starts on your first key.</p>
 
  <div class="card" id="kb"></div>
  <p class="label center" id="finger"></p>
@@ -183,6 +186,7 @@ canvas.chart{width:100%;height:170px;display:block}
 "use strict";
 const $=id=>document.getElementById(id);
 const reduced=matchMedia("(prefers-reduced-motion: reduce)").matches;
+const desktop=matchMedia("(pointer:fine)").matches;
 const input=$("input"), box=$("box");
 
 /* ---------- storage ---------- */
@@ -322,6 +326,7 @@ function flash(c){
  const k=keyEls[c]; if(!k) return;
  k.classList.add("hit"); clearTimeout(k.timer); k.timer=setTimeout(()=>k.classList.remove("hit"),110);
 }
+$("kb").addEventListener("mousedown",e=>e.preventDefault()); /* keeps laptop keyboard focus */
 $("kb").addEventListener("pointerdown",e=>{
  const k=e.target.closest(".key"); if(!k) return; e.preventDefault();
  const c=k.dataset.code;
@@ -378,6 +383,9 @@ function scrollPassage(){
 }
 const duration=()=>+$("dur").value;
 const elapsed=()=>Math.min(duration(),banked+(status==="running"?(performance.now()-t0)/1000:0));
+function focusTyping(){
+ if($("type").classList.contains("active")&&status!=="paused"&&status!=="done") input.focus({preventScroll:true});
+}
 function reset(){
  clearInterval(timer); stopSounds();
  status="idle"; banked=strokes=hits=good=wrong=lineTop=0;
@@ -387,10 +395,10 @@ function reset(){
 }
 function run(){status="running"; t0=performance.now(); clearInterval(timer); timer=setInterval(tick,100)}
 function pause(){
- if(status==="paused"){$("over").hidden=true; run(); input.focus({preventScroll:true}); return}
+ if(status==="paused"){$("over").hidden=true; run(); focusTyping(); return}
  if(status!=="running") return;
  banked=elapsed(); status="paused"; clearInterval(timer); stopSounds(); input.blur(); update();
- $("over").innerHTML="<strong>⏸ Paused</strong><button class='on' id='resume'>Resume</button>";
+ $("over").innerHTML="<strong>⏸ Paused</strong><div>Press Esc or Resume</div><button class='on' id='resume'>Resume</button>";
  $("over").hidden=false; $("resume").onclick=pause;
 }
 function insert(s){if(s){input.value+=s; input.setSelectionRange(input.value.length,input.value.length); onInput()}}
@@ -413,7 +421,13 @@ function onInput(e,kind){
  if(T.length-typed.length<150) addText(" "+makeText(200));
  paint(p,Math.max(oldLength,now.length)+2); scrollPassage(); hint(); update();
 }
+
+/* ---------- textarea: real typing, including Hindi IME ---------- */
+let composing=false;
 input.addEventListener("input",onInput);
+input.addEventListener("compositionstart",()=>{composing=true});
+input.addEventListener("compositionupdate",()=>{composing=true}); /* text arrives through the input event */
+input.addEventListener("compositionend",()=>{composing=false; onInput()});
 input.addEventListener("beforeinput",e=>{
  if(e.inputType==="insertFromPaste"||e.inputType==="insertFromDrop") e.preventDefault();
  if(e.inputType==="insertLineBreak"){e.preventDefault(); if(status!=="paused"&&status!=="done") play("enter")}
@@ -422,15 +436,45 @@ input.addEventListener("keydown",e=>{
  if(e.ctrlKey||e.metaKey||e.altKey) return;
  const code=e.code.startsWith("Shift")?"Shift":e.code==="NumpadEnter"?"Enter":e.code;
  flash(code);
- if(["Shift","Control","Alt","Meta","AltGraph","Escape"].includes(e.key)||status==="paused"||status==="done") return;
+ if(composing||e.isComposing||status==="paused"||status==="done") return;
  if(e.key==="Enter"){e.preventDefault(); return play("enter")}
  if(e.key.startsWith("Arrow")||["Home","End","PageUp","PageDown"].includes(e.key)){e.preventDefault(); return play("special")}
  if(["Tab","CapsLock","Delete"].includes(e.key)) return play("special");
  /* English hardware layout + Hindi selected: map to InScript */
  if($("lang").value==="hi"&&HI[code]&&e.key.length===1&&e.key.charCodeAt(0)<128){e.preventDefault(); insert(HI[code][e.shiftKey?1:0])}
 });
-box.addEventListener("click",()=>input.focus({preventScroll:true}));
-input.addEventListener("focus",()=>{if(innerWidth<760) $("hud").scrollIntoView({block:"start"})});
+input.addEventListener("focus",()=>{
+ input.setSelectionRange(input.value.length,input.value.length);
+ $("kbState").textContent="⌨ Keyboard ready";
+ if(innerWidth<760) $("hud").scrollIntoView({block:"start"});
+});
+input.addEventListener("blur",()=>{$("kbState").textContent="Click Start Test or just type"});
+$("stage").addEventListener("mousedown",e=>{if(!e.target.closest("button")){e.preventDefault(); focusTyping()}});
+$("stage").addEventListener("click",e=>{if(!e.target.closest("button")) focusTyping()});
+
+/* ---------- global keys: shortcuts and focus recovery ---------- */
+let byMouse=false;
+addEventListener("pointerdown",()=>{byMouse=true},true);
+addEventListener("keydown",e=>{
+ if(e.isComposing) return;
+ const typing=$("type").classList.contains("active");
+ if(e.key==="Escape"&&typing){e.preventDefault(); if(!e.repeat) pause(); return}
+ if(e.altKey&&!e.ctrlKey&&!e.getModifierState("AltGraph")){
+  if(e.code==="KeyR"&&typing){e.preventDefault(); $("restart").click()}
+  if(e.code==="KeyT"){e.preventDefault(); toggle("light")}
+  if(e.code==="KeyS"){e.preventDefault(); toggle("keys")}
+  return;
+ }
+ if(!typing||e.ctrlKey||e.metaKey||e.altKey||e.target===input||status==="paused"||status==="done") return;
+ if(e.key.length!==1&&!["Process","Unidentified","Backspace","Enter"].includes(e.key)) return;
+ const tag=e.target.tagName;
+ /* keyboard users can still operate controls they reached with Tab */
+ if(!byMouse&&(tag==="SELECT"||((tag==="BUTTON"||tag==="SUMMARY")&&(e.key===" "||e.key==="Enter")))) return;
+ focusTyping(); flash(e.code);
+ if(e.key==="Enter"){e.preventDefault(); return play("enter")}
+ if($("lang").value==="hi"&&HI[e.code]&&e.key.length===1&&e.key.charCodeAt(0)<128){e.preventDefault(); insert(HI[e.code][e.shiftKey?1:0])}
+},true);
+addEventListener("keydown",()=>{byMouse=false},true);
 
 /* ---------- live statistics ---------- */
 const target={live:0,avg:0,cpm:0}, shown={live:0,avg:0,cpm:0};
@@ -534,7 +578,7 @@ function finish(){
   save("tm_awards",unlocked); showProfile();
  }
  $("over").innerHTML=`<strong>${message}</strong><div>${r.wpm} WPM · ${r.cpm} CPM · ${r.acc}% accuracy</div><div>${note}</div><button class="on" id="again">Try again</button>`;
- $("over").hidden=false; $("again").onclick=()=>{reset(); input.focus({preventScroll:true})};
+ $("over").hidden=false; $("again").onclick=()=>{reset(); focusTyping()};
  chime();
 }
 
@@ -583,7 +627,7 @@ function applyPrefs(){
 }
 function toggle(key){prefs[key]=!prefs[key]; if(!prefs.keys) stopSounds(); applyPrefs()}
 for(const id of ["keys","keys2"]){
- $(id).addEventListener("pointerdown",e=>e.preventDefault()); /* keeps typing focus */
+ $(id).addEventListener("mousedown",e=>e.preventDefault()); /* keeps typing focus */
  $(id).onclick=()=>{unlock(); toggle("keys"); play("key")};
 }
 $("fx").onclick=()=>toggle("fx");
@@ -594,27 +638,23 @@ function preview(){unlock(); stopSounds(); ["key","key","key","space","key","bac
 $("preview").onclick=preview;
 for(const id of ["dur","lang","diff"]){
  $(id).value=prefs[id];
- $(id).onchange=()=>{prefs[id]=$(id).value; save("tm_prefs",prefs); if(id==="lang") buildKeyboard(); reset()};
+ $(id).onchange=()=>{prefs[id]=$(id).value; save("tm_prefs",prefs); if(id==="lang") buildKeyboard(); reset(); if(byMouse) focusTyping()};
 }
-$("restart").onclick=()=>{reset(); input.focus({preventScroll:true})};
-$("pause").addEventListener("pointerdown",e=>e.preventDefault());
+$("start").onclick=()=>{
+ if(status==="paused") return pause();
+ if(status==="done") reset();
+ focusTyping();
+};
+$("restart").onclick=()=>{reset(); focusTyping()};
+$("pause").addEventListener("mousedown",e=>e.preventDefault());
 $("pause").onclick=pause;
 document.querySelectorAll("[data-view]").forEach(b=>b.onclick=()=>{
- pause.call(null, status==="running"?undefined:null);
  if(status==="running") pause();
  document.querySelectorAll("[data-view]").forEach(x=>x.classList.toggle("on",x===b));
  document.querySelectorAll(".view").forEach(v=>v.classList.toggle("active",v.id===b.dataset.view));
  if(b.dataset.view==="dash") renderDash();
  if(b.dataset.view==="awards") renderAwards();
- if(b.dataset.view==="type") drawLive();
-});
-addEventListener("keydown",e=>{
- const typing=$("type").classList.contains("active");
- if(e.key==="Escape"&&typing){e.preventDefault(); return pause()}
- if(!e.altKey) return;
- if(e.code==="KeyR"&&typing){e.preventDefault(); $("restart").click()}
- if(e.code==="KeyT"){e.preventDefault(); toggle("light")}
- if(e.code==="KeyS"){e.preventDefault(); toggle("keys")}
+ if(b.dataset.view==="type"){drawLive(); if(desktop) focusTyping()}
 });
 $("clear").onclick=()=>{
  if(!confirm("Delete all saved results and awards?")) return;
@@ -669,6 +709,7 @@ applyPrefs(); buildKeyboard(); reset(); showProfile(); sizeCanvases();
 addEventListener("resize",sizeCanvases);
 if(!reduced) animateDots();
 setTimeout(()=>$("loader").classList.add("off"),400);
+if(desktop) focusTyping();
 </script>
 </body>
 </html>
